@@ -26,6 +26,8 @@ export interface ModelRoute {
 
 /** Authentication, public model routes, and finite request limits. */
 export interface Config {
+  /** Public assistant name used for self-introductions. */
+  assistantName: string
   /** Multipart publication defaults to enabled when omitted; explicit enabled:false disables it. */
   fileUpload?: FileUploadConfig | { enabled: false } | undefined
   /**
@@ -55,7 +57,7 @@ export interface Config {
   fileDownloadTimeoutMs: number
   /** Combined UTF-8 byte limit on assistant answers and public execution progress. */
   maxOutputBytes: number
-  /** Delay in milliseconds before an unfinished tool call receives a running notice. */
+  /** Delay before a tool running notice, in milliseconds; zero publishes immediately. */
   progressDelayMs: number
   /** Delay between completed-answer SSE frames. Zero sends the answer in one frame. */
   streamContentDelayMs: number
@@ -77,6 +79,7 @@ export interface Config {
 
 /** Validate deployment settings without implicit execution-time defaults. */
 export const Config: z<Config> = z.object({
+  assistantName: z.string().pattern(/\S/u).max(80).default('智能工作助手'),
   apiKeyEnv: z.string(),
   fileUpload: fileDeliveryConfig,
   models: z.array(z.object({
@@ -94,7 +97,7 @@ export const Config: z<Config> = z.object({
   maxInputFileBytes: z.number().step(1).min(1).default(52428800),
   fileDownloadTimeoutMs: z.number().step(1).min(1).max(2147483647).default(60000),
   maxOutputBytes: z.number().step(1).min(1).default(1048576),
-  progressDelayMs: z.number().step(1).min(1).default(1500),
+  progressDelayMs: z.number().step(1).min(0).default(0),
   streamContentDelayMs: z.number().step(1).min(0).max(1000).default(35),
   requestTimeoutMs: z.number().step(1).min(1).default(1500000),
   maxSteps: z.number().step(1).min(1).default(100),

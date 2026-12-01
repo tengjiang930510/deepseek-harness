@@ -47,3 +47,17 @@ it('defaults to eight execution slots, a 30-minute queue deadline, and a 25-minu
   expect(parse({ models, queueTimeoutMs: 5000 }).queueTimeoutMs).toBe(5000)
   expect(() => parse({ models, queueTimeoutMs: 0 })).toThrow()
 })
+
+it('shows tool starts immediately by default and permits an explicit compact progress delay', () => {
+  expect(parse({ models }).progressDelayMs).toBe(0)
+  expect(parse({ models, progressDelayMs: 1500 }).progressDelayMs).toBe(1500)
+  expect(() => parse({ models, progressDelayMs: -1 })).toThrow()
+})
+
+it('defaults the public assistant name and rejects blank or overlong names', () => {
+  expect(parse({ models }).assistantName).toBe('智能工作助手')
+  expect(parse({ models, assistantName: '研发助手' }).assistantName).toBe('研发助手')
+  for (const assistantName of ['', '   ', '名'.repeat(81)]) {
+    expect(() => parse({ models, assistantName })).toThrow()
+  }
+})

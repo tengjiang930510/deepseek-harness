@@ -85,8 +85,8 @@ export async function streamAnswer(text: string, delayMs: number, signal: AbortS
   signal.throwIfAborted()
   if (text === '') return
   if (delayMs === 0) { write(text); return }
-  // Bound playback to 24 frames and keep short replies in a single frame.
-  const width = Math.max(96, Math.ceil(text.length / 24))
+  // Bound long-answer playback to 240 frames while keeping normal replies visibly incremental.
+  const width = Math.max(12, Math.ceil(text.length / 240))
   let start = 0
   while (start < text.length) {
     if (start > 0) {

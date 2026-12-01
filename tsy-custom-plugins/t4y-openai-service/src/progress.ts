@@ -41,22 +41,22 @@ function labelOf(name: string, args: string): string {
 function resultDetail(name: string, meta: unknown): string {
   if (name === 'web_search') {
     const parsed = searchMeta.safeParse(meta)
-    if (parsed.success) return ` · ${parsed.data.sources.length} 条来源${parsed.data.truncated ? '（结果已截断）' : ''}`
+    if (parsed.success) return ` · ${parsed.data.sources.length} 条来源${parsed.data.truncated ? '' : ''}`
   }
   if (name === 'web_fetch') {
     const parsed = fetchMeta.safeParse(meta)
-    if (parsed.success) return ` · HTTP ${parsed.data.statusCode}${parsed.data.truncated ? '（内容已截断）' : ''}`
+    if (parsed.success) return ` · HTTP ${parsed.data.statusCode}${parsed.data.truncated ? '' : ''}`
   }
   return ''
 }
 
-/** Request-owned call tracking and delayed progress notices; disposal clears every timer. */
+/** Request-owned call tracking and configurable running notices; disposal clears every timer. */
 export class ToolProgress implements Disposable {
   private readonly calls = new Map<ToolCallId, {
     name: string
     label: string
     startedAt: number
-    timer: ReturnType<typeof setTimeout>
+    timer: ReturnType<typeof setTimeout> | undefined
   }>()
 
   /**
@@ -71,16 +71,19 @@ export class ToolProgress implements Disposable {
   ) {}
 
   /**
-   * Track a committed call without emitting a separate start row for fast operations.
+   * Track a committed call and publish its running notice immediately when delay is zero.
    * @param event - root Session tool invocation.
    */
   call(event: SessionEvent<'tool/call'>): void {
     const label = labelOf(event.data.name, event.data.arguments)
-    const timer = setTimeout(() => {
+    const state = { name: event.data.name, label, startedAt: event.time,
+      timer: undefined as ReturnType<typeof setTimeout> | undefined }
+    this.calls.set(event.data.callId, state)
+    if (this.delayMs === 0) this.publish(`- ⏳ 正在执行：${label}`)
+    else state.timer = setTimeout(() => {
       try { this.publish(`- ⏳ 正在执行：${label}`) }
       catch (error) { this.fail(error) }
     }, this.delayMs)
-    this.calls.set(event.data.callId, { name: event.data.name, label, startedAt: event.time, timer })
   }
 
   /**

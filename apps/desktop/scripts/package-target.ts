@@ -487,6 +487,7 @@ export async function packageTarget(
   if (target.platform === 'win32') {
     await execute(['exec', 'tsx', '--tsconfig', 'tsconfig.json', 'apps/desktop/scripts/source-resources.ts'], buildEnv, REPOSITORY_ROOT)
   }
+  if (target.platform === 'darwin' || target.platform === 'win32') await execute(['run', 'build:native', '--arch', target.arch], buildEnv)
   let preparationFailure: { error: unknown } | undefined
   const executePreparation = async (args: readonly string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<void> => {
     if (preparationFailure !== undefined) throw preparationFailure.error

@@ -114,7 +114,7 @@ it('shows the parsed page without URL credentials, query parameters, or fragment
   const done = result()
   done.data.meta = { url: 'https://weather.example.test/city/wuhan', statusCode: 200, truncated: true }
   progress.result(done)
-  expect(publish).toHaveBeenCalledExactlyOnceWith('- ✓ 完成：网页解析「weather.example.test/city/wuhan」 · 1.2 秒 · HTTP 200（内容已截断）')
+  expect(publish).toHaveBeenCalledExactlyOnceWith('- ✓ 完成：网页解析「weather.example.test/city/wuhan」 · 1.2 秒 · HTTP 200')
 })
 
 it.each([['web_search', '网页搜索'], ['web_fetch', '网页解析']])('keeps the localized label when %s has invalid arguments', (name, label) => {
@@ -123,4 +123,14 @@ it.each([['web_search', '网页搜索'], ['web_fetch', '网页解析']])('keeps 
   progress.call(call('invalid JSON', 'one', 100, name))
   progress.result(result())
   expect(publish).toHaveBeenCalledExactlyOnceWith(`- ✓ 完成：${label} · 1.2 秒`)
+})
+
+it('publishes a zero-delay running notice before even a fast result with no pending timer', () => {
+  const publish = vi.fn()
+  using progress = new ToolProgress(0, publish, vi.fn())
+  progress.call(call('{"queries":["武汉天气"]}', 'one', 100, 'web_search'))
+  expect(publish).toHaveBeenCalledExactlyOnceWith('- ⏳ 正在执行：网页搜索「武汉天气」')
+  expect(vi.getTimerCount()).toBe(0)
+  progress.result(result('one', 200))
+  expect(publish.mock.calls[1]).toEqual(['- ✓ 完成：网页搜索「武汉天气」 · 0.1 秒'])
 })

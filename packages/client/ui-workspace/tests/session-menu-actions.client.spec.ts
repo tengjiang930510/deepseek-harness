@@ -148,3 +148,21 @@ it('withdraws rename for an API-owned Session while keeping local organization a
     expect(menu.source.getSnapshot().some(item => item.id === 'session.pin/pin')).toBe(true)
   } finally { menu.dispose() }
 })
+
+it('offers Copy Session ID in the Session Header menu for the captured Session', async () => {
+  const b = bench()
+  await b.fiber.await()
+  const open = () => b.registry.resolve({ kind: 'sessionHeader', value: { sessionId: brandString<SessionId>('header') } })
+  const menu = open()
+  expect(menu.source.getSnapshot().map(({ id, label, separatorBefore }) => [id, label, separatorBefore]))
+    .toEqual([['session.id/copy', 'Copy Session ID', false]])
+  b.locale.setLocale('zh')
+  expect(menu.source.getSnapshot()[0]?.label).toBe('复制 Session ID')
+  menu.select('session.id/copy')
+  expect(b.actions.copySessionId).toHaveBeenCalledExactlyOnceWith('header')
+  const later = open()
+  expect(later.source.getSnapshot()).toHaveLength(1)
+  await b.fiber.dispose()
+  expect(later.source.getSnapshot()).toEqual([])
+  later.dispose()
+})

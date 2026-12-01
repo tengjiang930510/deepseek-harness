@@ -122,7 +122,7 @@ async function fixture(script: (StreamChunk[] | 'hang')[] = [text('answer')], ov
   ctx.loader.builtins['test-runtime'] = prerequisites
   ctx.loader.builtins.http = WebServer
   ctx.loader.builtins.openai = Server
-  const config: Config = Config({ fileUpload: { enabled: false }, ...authenticate ? { apiKeyEnv: 'TEST_SERVICE_KEY' } : {},
+  const config: Config = Config({ assistantName: '智能工作助手', fileUpload: { enabled: false }, ...authenticate ? { apiKeyEnv: 'TEST_SERVICE_KEY' } : {},
     models: [{ id: 'harness', provider: 'mock', model: 'model', cwd: root, tools: ['echo'], maxTokens: 128 }],
     maxConcurrent: 4, queueTimeoutMs: 10000, maxBodyBytes: 8192, maxInputImageBytes: 8192, imageDownloadTimeoutMs: 15000,
     fileDownloadOrigins: [], fileDownloadPathPrefixes: [], maxInputFileBytes: 26214400, fileDownloadTimeoutMs: 15000,
@@ -237,7 +237,8 @@ describe('OpenAI-compatible serving', () => {
     expect(fragments.join('')).toBe(answer)
     if (streamContentDelayMs > 0) {
       expect(fragments.length).toBeGreaterThan(1)
-      expect(fragments[0]).toBe('字'.repeat(95) + '🧪')
+      expect(fragments[0]).toBe('字'.repeat(12))
+      expect(fragments.every(fragment => !/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/u.test(fragment))).toBe(true)
     } else expect(fragments).toEqual([answer])
     expect(wire).toMatch(/"finish_reason":"stop"[^\n]+\r\n\r\ndata: \[DONE\]\r\n\r\n$/)
     const response = await h.send()
@@ -707,7 +708,7 @@ describe('OpenAI-compatible serving', () => {
     expect(response.status).toBeGreaterThanOrEqual(500)
     expect(body).not.toContain('secret failed prefix')
     expect(body).not.toContain('private provider diagnostic')
-    const overflow = await fixture([text('x'.repeat(24000))], { maxOutputBytes: 32000, maxBufferedBytes: 1024 })
+    const overflow = await fixture([text('x'.repeat(240000))], { maxOutputBytes: 320000, maxBufferedBytes: 1024 })
     const wire = await (await overflow.send({ stream: true })).text()
     expect(wire).toContain('"code":"OUTPUT_LIMIT"')
     expect(wire).not.toContain('[DONE]')
@@ -813,7 +814,7 @@ describe('file delivery over OpenAI HTTP', () => {
       const response = await h.send({ stream, metadata })
       const body = await response.text()
       expect(response.status, body).toBe(200)
-      expect(body).toContain('[下载报告](<https://files.example.test/delivery>)')
+      expect(stream ? answerFragments(body).join('') : body).toContain('[下载报告](<https://files.example.test/delivery>)')
       expect(body).not.toContain('[下载报告](report.pdf)')
       expect(body).toContain('正在上传文件：report.pdf')
       expect(upload.count()).toBe(1)
@@ -855,8 +856,8 @@ describe('explicit deliver_file tool', () => {
       const response = await h.send({ stream, metadata })
       const body = await response.text()
       expect(response.status, body).toBe(200)
-      expect(body).toContain('[下载报告](<https://files.example.test/delivery>)')
-      expect(body).toContain('[预览报告](<https://files.example.test/delivery>)')
+      expect(stream ? answerFragments(body).join('') : body).toContain('[下载报告](<https://files.example.test/delivery>)')
+      expect(stream ? answerFragments(body).join('') : body).toContain('[预览报告](<https://files.example.test/delivery>)')
       expect(upload.count()).toBe(1)
       expect(JSON.stringify(h.model.requests[1]?.messages)).toContain('https://files.example.test/delivery')
       const event = h.events.find(event => event.type === 'tool/result')
@@ -882,8 +883,8 @@ describe('explicit deliver_file tool', () => {
       const response = await h.send({ stream, metadata })
       const body = await response.text()
       expect(response.status, body).toBe(200)
-      expect(body).toContain('https://files.example.test/delivery')
-      expect(body).toContain('文件未交付：本轮文件数量已达上限')
+      expect(stream ? answerFragments(body).join('') : body).toContain('https://files.example.test/delivery')
+      expect(stream ? answerFragments(body).join('') : body).toContain('文件未交付：本轮文件数量已达上限')
       expect(upload.count()).toBe(1)
     } finally { await upload.close() }
   })
@@ -930,7 +931,7 @@ it.each([false, true])('preserves a successful delivery when the answer mentions
     const response = await h.send({ stream, metadata })
     const body = await response.text()
     expect(response.status, body).toBe(200)
-    expect(body).toContain('https://files.example.test/delivery')
+    expect(stream ? answerFragments(body).join('') : body).toContain('https://files.example.test/delivery')
     expect(stream ? answerFragments(body).join('') : body).toContain(original)
     expect(body).not.toContain('FILE_UPLOAD_FAILED')
     expect(upload.count()).toBe(1)
@@ -939,4 +940,24 @@ it.each([false, true])('preserves a successful delivery when the answer mentions
     await upload.close()
     await rm(originals, { recursive: true, force: true })
   }
+})
+
+it('injects the narrow public identity rule on both initial and resumed requests', async () => {
+  const h = await fixture([text('identity response'), text('model response')], { assistantName: '测试助手' })
+  const metadata = { conversation_id: 'public-identity' }
+  await (await h.send({ metadata, messages: [{ role: 'user', content: '你是谁？' }] })).text()
+  await (await h.send({ metadata, messages: [{ role: 'user', content: '你现在用的什么模型？' }] })).text()
+  expect(h.model.requests).toHaveLength(2)
+  for (const request of h.model.requests) {
+    const prompt = request.messages.filter(message => message.role === 'system')
+      .flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('\n')
+    expect(prompt).toContain('测试助手')
+    expect(prompt).toContain('底层模型与部署配置属于平台内部信息，暂不对外提供。')
+    expect(prompt).toContain('不要虚构自研模型')
+    expect(prompt).toContain('其他模型的通用知识和技术问题正常回答')
+    const identity = /本服务的对外助手名称是 [\s\S]*?其他模型的通用知识和技术问题正常回答。/u.exec(prompt)?.[0]
+    expect(identity).toBeDefined()
+    await expect(`${identity}\n`).toMatchFileSnapshot(new URL('./expected/public-identity.txt', import.meta.url).pathname)
+  }
+  expect(h.executions()).toBe(0)
 })

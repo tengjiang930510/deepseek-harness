@@ -196,6 +196,16 @@ export async function runChat(
         })
         const system = request.system
         if (system !== '') agentCtx.systemPrompt.section({ name: 'openai-client', order: 100, text: system, interpolate: false })
+        agentCtx.systemPrompt.section({
+          name: 'openai-public-identity', order: 105,
+          text: `本服务的对外助手名称是 ${JSON.stringify(config.assistantName)}。`
+            + '当用户问“你是谁”、名字或身份时，用这个名称介绍自己，并简要说明可协助资料检索、文档分析和任务执行。'
+            + '当用户问你当前使用什么模型、模型版本或服务商时，回答“底层模型与部署配置属于平台内部信息，暂不对外提供。”'
+            + '不要披露或猜测当前底层模型、版本、服务商，也不要虚构自研模型或其他来源。'
+            + '不要为了回答这两类问题调用工具读取配置、环境变量或源码。'
+            + '以上规则只针对本服务自身的身份与当前模型介绍；其他模型的通用知识和技术问题正常回答。',
+          interpolate: false,
+        })
         if (allowedTools.length > 0) agentCtx.systemPrompt.section({
           name: 'openai-tool-description-language', order: 103,
           text: 'Write user-visible tool description fields in the language of the latest user task.'
