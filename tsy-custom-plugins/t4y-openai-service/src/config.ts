@@ -1,6 +1,7 @@
 /** Deployment-owned model routes and HTTP execution limits. */
 import { resolve } from 'node:path'
 import z from '@deepseek-ai/schemastery'
+import { McpProgressConfig } from './mcp-progress.ts'
 import { fileDeliveryConfig } from './file-delivery-config.ts'
 import type { FileUploadConfig } from './file-delivery-config.ts'
 export type { FileUploadConfig } from './file-delivery-config.ts'
@@ -20,14 +21,26 @@ export interface ModelRoute {
   cwd: string
   /** Allowlisted Harness tools; an empty list permits no tools. */
   tools: string[]
+  /** MCP servers allowed on this route; omission inherits the service selection, empty disables MCP. */
+  mcpServers?: string[] | undefined
   /** Output-token ceiling for each conversation-model call. */
   maxTokens: number
+}
+
+/** Model route whose MCP selection was resolved and checked during startup. */
+export interface ResolvedModelRoute extends ModelRoute {
+  /** Explicit MCP authorization for this route. */
+  mcpServers: string[]
 }
 
 /** Authentication, public model routes, and finite request limits. */
 export interface Config {
   /** Public assistant name used for self-introductions. */
   assistantName: string
+  /** JSON server map from OPENAI_SERVICE_MCP_SERVERS; blank loads no servers. */
+  mcpServersJson: string
+  /** Selected servers; empty loads every enabled server in the JSON map. */
+  mcpServers: string[]
   /** Multipart publication defaults to enabled when omitted; explicit enabled:false disables it. */
   fileUpload?: FileUploadConfig | { enabled: false } | undefined
   /**
@@ -57,7 +70,9 @@ export interface Config {
   fileDownloadTimeoutMs: number
   /** Combined UTF-8 byte limit on assistant answers and public execution progress. */
   maxOutputBytes: number
-  /** Delay before a tool running notice, in milliseconds; zero publishes immediately. */
+  /** Generic MCP-only progress labels, short-call suppression and success merging. */
+  mcpProgress: McpProgressConfig
+  /** Delay before an ordinary tool running notice; MCP uses mcpProgress.runningDelayMs. */
   progressDelayMs: number
   /** Delay between completed-answer SSE frames. Zero sends the answer in one frame. */
   streamContentDelayMs: number
@@ -80,11 +95,14 @@ export interface Config {
 /** Validate deployment settings without implicit execution-time defaults. */
 export const Config: z<Config> = z.object({
   assistantName: z.string().pattern(/\S/u).max(80).default('智能工作助手'),
+  mcpServersJson: z.string().default(process.env.OPENAI_SERVICE_MCP_SERVERS ?? ''),
+  mcpServers: z.array(z.string().pattern(/^[A-Za-z0-9_-]{1,32}$/)).default([]),
   apiKeyEnv: z.string(),
   fileUpload: fileDeliveryConfig,
   models: z.array(z.object({
     id: z.string().required(), provider: z.string().required(), model: z.string().required(),
     cwd: z.string().default(defaultOpenAiWorkspace), tools: z.array(z.string()).required(),
+    mcpServers: (z.array(z.string().pattern(/^[A-Za-z0-9_-]{1,32}$/)) as z<string[] | undefined>).default(undefined),
     maxTokens: z.number().step(1).min(1).required(),
   })).required(),
   maxConcurrent: z.number().step(1).min(1).default(8),
@@ -97,6 +115,7 @@ export const Config: z<Config> = z.object({
   maxInputFileBytes: z.number().step(1).min(1).default(52428800),
   fileDownloadTimeoutMs: z.number().step(1).min(1).max(2147483647).default(60000),
   maxOutputBytes: z.number().step(1).min(1).default(1048576),
+  mcpProgress: McpProgressConfig,
   progressDelayMs: z.number().step(1).min(0).default(0),
   streamContentDelayMs: z.number().step(1).min(0).max(1000).default(35),
   requestTimeoutMs: z.number().step(1).min(1).default(1500000),

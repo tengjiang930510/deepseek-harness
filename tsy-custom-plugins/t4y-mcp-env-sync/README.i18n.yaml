@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write tsy-custom-plugins/t4y-mcp-env-sync/README.md
+/:
+  en: 5158fcc51ffa19ea
+  zh: a855e4145773d92d
+/t4y-mcp-env-sync:
+  en: 830a42c321fd65b1
+  zh: 830a42c321fd65b1
+/t4y-mcp-env-sync/summary:
+  en: 358637c3bb0e8881
+  zh: 6ac159a52b2aa3b8
+/t4y-mcp-env-sync/configuration:
+  en: 4bf748b8f918e5d8
+  zh: b3f399a9cb43a898
+/t4y-mcp-env-sync/operation:
+  en: 5cead57327e27e1c
+  zh: ef5a6361f144f22a

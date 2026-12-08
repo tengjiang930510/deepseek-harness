@@ -13,6 +13,7 @@
     port: 0
 - id: openai-server
   config:
+    mcpServersJson: ''
     fileUpload:
       enabled: true
       url: !!js process.env.DSH_FILE_UPLOAD_URL

@@ -18,6 +18,7 @@ it.skipIf(!process.env.DEEPSEEK_API_KEY)('OpenAI profile: a live model writes a 
     port: 0
 - id: openai-server
   config:
+    mcpServersJson: ''
     models:
       - id: harness
         provider: deepseek-official

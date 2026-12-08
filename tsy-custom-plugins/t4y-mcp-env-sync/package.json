@@ -1,0 +1,33 @@
+{
+  "name": "t4y-mcp-env-sync",
+  "version": "0.1.0",
+  "description": "Mirror Web MCP settings into the project dotenv file.",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "index.d.ts"
+  ],
+  "dependencies": {
+    "t4y-openai-service": "link:../t4y-openai-service"
+  },
+  "dsh": {
+    "profiles": [
+      "web"
+    ],
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "types": "./index.d.ts"
+}

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/openai-project-models/guide.md
+/:
+  en: 41c8bbe98d1220d0
+  zh: 46b5398dccfc012c
+/openai-service-project-model-routes:
+  en: 55dec940b38492f4
+  zh: 2ef09217627cdf76
+/openai-service-project-model-routes/change:
+  en: 063231953fbc4165
+  zh: 732b804e913299f0
+/openai-service-project-model-routes/migration:
+  en: 4221bd90d246baeb
+  zh: 2fac9df00933fffb

@@ -1,4 +1,5 @@
 /** One request owns a fresh Agent over a new or restored Session, output observation, and quiescent cleanup. */
+import { sharedMcpToolNames } from './shared-mcp.ts'
 import { constants } from 'node:fs'
 import { access, lstat, mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -12,7 +13,7 @@ import { assistantStreamChunks, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
-import type { Config, ModelRoute } from './config.ts'
+import type { Config, ResolvedModelRoute } from './config.ts'
 import { defaultOpenAiWorkspace } from './config.ts'
 import type { ChatRequest } from './request.ts'
 import { ToolProgress } from './progress.ts'
@@ -77,7 +78,7 @@ async function sharedPythonAt(workspaceRoot: string): Promise<string | undefined
  * @returns all committed root assistant text; no private tool or reasoning output.
  */
 export async function runChat(
-  ctx: Context, config: Config, route: ModelRoute, request: ChatRequest,
+  ctx: Context, config: Config, route: ResolvedModelRoute, request: ChatRequest,
   signal: AbortSignal, emitProgress: (text: string) => void, target: SessionTarget,
   sessionPython: WeakMap<Session, string>, missingPython: PythonMissingReport, pythonGuidance: string,
 ): Promise<RunResult> {
@@ -138,9 +139,10 @@ export async function runChat(
   await using delivery = upload === undefined ? undefined : new FileDelivery(
     cwd, upload, signal, name => publish('reasoning_content', `正在上传文件：${name}`),
   )
-  const globalTools = route.tools.filter(name => name !== DELIVER_FILE_TOOL)
+  const globalTools = [...new Set([...route.tools.filter(name => name !== DELIVER_FILE_TOOL),
+    ...sharedMcpToolNames(ctx, route.mcpServers)])]
   const allowedTools = delivery === undefined ? globalTools : [...globalTools, DELIVER_FILE_TOOL]
-  using toolProgress = new ToolProgress(config.progressDelayMs, (text) => { publish('reasoning_content', text) }, fail)
+  using toolProgress = new ToolProgress(config.progressDelayMs, (text) => { publish('reasoning_content', text) }, fail, config.mcpProgress)
   const abort = (): void => { fail(signal.reason) }
   signal.throwIfAborted()
   signal.addEventListener('abort', abort, { once: true })
@@ -244,6 +246,7 @@ export async function runChat(
               const text = event.data.message.content
                 .filter(block => block.type === 'text').map(block => block.text).join('')
               if (text === '') return
+              toolProgress.flush()
               const hasToolCalls = event.data.message.content.some(block => block.type === 'tool-call')
               if (!hasToolCalls && upload !== undefined) {
                 bufferedAnswerBytes += Buffer.byteLength(text) + (pendingAnswers.length === 0 ? 0 : 2)
@@ -257,7 +260,8 @@ export async function runChat(
               toolProgress.call(event)
             } else if (event.type === 'tool/result') {
               toolProgress.result(event)
-            } else if (event.type === 'turn/end') terminal = event.data.reason
+            } else if (event.type === 'step/start') toolProgress.flush()
+            else if (event.type === 'turn/end') { toolProgress.flush(); terminal = event.data.reason }
           } catch (error) { fail(error) }
         })
         agentCtx.on('agent/error', ({ error }) => { failure ??= error })

@@ -12,6 +12,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { initializeSharedMcp, resolveModelMcpServers } from './shared-mcp.ts'
 import { Config, defaultOpenAiWorkspace } from './config.ts'
 import { OpenAiServerError, errorBody, publicError } from './error.ts'
 import { parseRequest } from './request.ts'
@@ -25,7 +26,7 @@ import { RequestQueue } from './request-queue.ts'
 /** Stable Loader plugin identity. */
 export const name = 'openai-server'
 /** Runtime dependencies needed before serving requests. */
-export const inject = ['webServer', 'agents', 'llm', 'systemPrompt', 'tools', 'loader', 'credentials', 'sessionPersistence']
+export const inject = ['webServer', 'agents', 'llm', 'systemPrompt', 'tools', 'loader', 'credentials', 'sessionPersistence', 'mcpManager']
 export { Config }
 
 function wireUsage(usage: RunResult['usage']) {
@@ -47,9 +48,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
   if (config.models.length === 0) throw new Error('openai-server requires at least one model.')
-  const models = new Map(config.models.map(model => [model.id, model]))
-  if (models.size !== config.models.length) throw new Error('openai-server model identifiers must be unique.')
-  for (const model of models.values()) {
+  const modelConfigs = new Map(config.models.map(model => [model.id, model]))
+  if (modelConfigs.size !== config.models.length) throw new Error('openai-server model identifiers must be unique.')
+  for (const model of modelConfigs.values()) {
     if (model.id.trim() === '' || model.provider.trim() === '' || model.model.trim() === '' || !isAbsolute(model.cwd)) {
       throw new Error('openai-server models require non-empty id/provider/model and an absolute cwd.')
     }
@@ -70,6 +71,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       throw new Error('fileDownloadPathPrefixes requires absolute HTTP(S) directory URLs without credentials, queries, or fragments.')
     }
   }
+  config = { ...config, mcpServers: await initializeSharedMcp(ctx, config) }
+  const models = new Map(resolveModelMcpServers(config.models, config.mcpServers).map(model => [model.id, model]))
   const pythonGuidance = await loadPythonGuidance()
   if ([...models.values()].some(model => resolve(model.cwd) === defaultOpenAiWorkspace)) {
     await mkdir(defaultOpenAiWorkspace, { recursive: true })

@@ -1,0 +1,3 @@
+- insert:
+    - id: mcp-env-sync
+      name: 't4y-mcp-env-sync'

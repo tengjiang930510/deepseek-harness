@@ -1,3 +1,5 @@
+- id: llm-pi-ai
+  inject: [openaiProjectModels]
 # HTTP agent serving over the shared base capabilities.
 - id: hmr
   disabled: true
@@ -11,6 +13,11 @@
   config:
     searchApiKeyEnv: DEEPSEEK_SEARCH_API_KEY
 - insert:
+    - id: openai-project-models
+      name: 't4y-openai-service/project-models'
+    - id: openai-mcp-manager
+      name: '@deepseek-ai/dsh-mcp-manager'
+      inject: [credentials]
     - id: openai-console
       name: '@deepseek-ai/cordis-plugin-logger-console'
       inject: [openaiAppStartup]
@@ -27,11 +34,19 @@
         port: !!js Number(process.env.DSH_OPENAI_PORT ?? process.env.OPENAI_SERVICE_PORT ?? '34221')
     - id: openai-server
       name: 't4y-openai-service'
+      inject: [openaiProjectModels]
       config:
         fileDownloadOrigins: [https://jgyw.crfsdi.com.cn:59111]
         models:
           - id: harness
+            mcpServers: [GaodeMapMCP,ChartMCP]
             provider: !!js process.env.DSH_OPENAI_PROVIDER ?? process.env.OPENAI_SERVICE_PROVIDER ?? 'qwen-token-plan'
             model: !!js process.env.DSH_OPENAI_MODEL ?? process.env.OPENAI_SERVICE_MODEL ?? 'deepseek-v4.1-flash'
             tools: [bash, web_search, web_fetch, bilibili_video_search]
+            maxTokens: 65536
+          - id: harness2
+            mcpServers: []
+            provider: !!js process.env.DSH_OPENAI_PROVIDER ?? process.env.OPENAI_SERVICE_PROVIDER ?? 'qwen-token-plan'
+            model: !!js process.env.DSH_OPENAI_MODEL ?? process.env.OPENAI_SERVICE_MODEL ?? 'deepseek-v4.1-flash'
+            tools: [bash, web_search, web_fetch]
             maxTokens: 65536

@@ -61,3 +61,17 @@ it('defaults the public assistant name and rejects blank or overlong names', () 
     expect(() => parse({ models, assistantName })).toThrow()
   }
 })
+
+it('preserves omitted MCP selection separately from an explicit empty per-model list', () => {
+  expect(parse({ models }).models[0]?.mcpServers).toBeUndefined()
+  expect(parse({ models: [{ ...models[0], mcpServers: [] }] }).models[0]?.mcpServers).toEqual([])
+  expect(parse({ models: [{ ...models[0], mcpServers: ['GaodeMapMCP'] }] }).models[0]?.mcpServers).toEqual(['GaodeMapMCP'])
+  expect(() => parse({ models: [{ ...models[0], mcpServers: ['*'] }] })).toThrow()
+})
+
+
+it('defaults MCP-only progress to delayed notices and bounded merging while preserving ordinary progress timing', () => {
+  expect(parse({ models }).mcpProgress).toEqual({ runningDelayMs: 1500, mergeWindowMs: 1000, tools: {} })
+  expect(parse({ models }).progressDelayMs).toBe(0)
+  expect(() => parse({ models, mcpProgress: { tools: { mcp__Files__find: { summaryFields: ['apiKey'] } } } })).toThrow()
+})

@@ -76,8 +76,8 @@ describe('SessionController facade', () => {
     const controller = await createSessionTestController(ctx, { ...defaults, readOnlySessionIdPrefixes: ['openai-'] })
     const sessionId = brandString<SessionId>('openai-read-only')
     const ordinaryId = brandString<SessionId>('ordinary')
-    ctx.sessions.create(sessionId, { meta: { cwd: '/workspace' } })
-    ctx.sessions.create(ordinaryId, { meta: { cwd: '/workspace' } })
+    await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/workspace' } })
+    await createLiveSession(ctx, { id: ordinaryId, meta: { cwd: '/workspace' } })
     const signal = new AbortController().signal
     const list = await controller.list({}, signal)
     expect(list.items.find(item => item.sessionId === sessionId)).toMatchObject({ readOnly: true, agentAvailable: false })

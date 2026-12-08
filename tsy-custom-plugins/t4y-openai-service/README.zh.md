@@ -41,6 +41,8 @@ pnpm dsh openai
 
 在 `$DSH_HOME/profiles/openai/cordis.patch.yml`（默认主目录为 `~/.dsh`）设置部署覆盖。修改 `openai-server` 行并明确配置 `models[].tools`。[配置源码](src/config.ts)定义全部限制与校验。本 bundle 不提供应用二进制入口，源码与构建产物均通过 `dsh` 启动。
 
+源码 `pnpm dsh openai` 会在组合配置前，从本机 OpenAI profile 移除 `openai-server.config.models`。每次修改前都会在同目录备份为 `cordis.patch.yml.before-project-models-<id>`，仅允许所有者访问；其他本机参数保留。`openai-project-models` 条目会在 Loader 正常解析表达式与校验之前，从本组合包的项目 `cordis.patch.yml` 补齐缺失的 models；只处理所属入口，不修改内部子插件的配置。OpenAI profile 会在适配器激活前，将 `t4y-model-defaults/cordis.patch.yml` 中缺少的项目提供方补入运行时 `llm-pi-ai` 配置；本机已有提供方和同名覆盖保留，不改写磁盘中的提供方字典。模型路由和 MCP 权限在项目文件修改后重启生效。显式 `--patch` 叠加配置仍可使用；本机模型覆盖在下次源码启动时再次清理。Web 和 Desktop 的 profile 文件不会修改。
+
 ### HTTP 协议
 
 每次 HTTP 请求默认最多执行 100 次根模型调用（`maxSteps`）。每次请求的累计 Token 预算（`maxTotalTokens`）默认为 10,485,760 个已报告 Token，包括缓存读取与写入。预算在根模型调用之间检查；部署可独立于单次调用的输出上限覆盖该值。
@@ -53,7 +55,20 @@ pnpm dsh openai
 
 生成参数支持 `temperature`、`stop`，以及 `max_tokens` 或 `max_completion_tokens` 之一。输出 token 限制作用于根智能体的每次对话模型调用，且不能超过路由上限。`n` 仅支持 1；`top_p`、频率惩罚与存在惩罚仅支持中性值。仅支持文本响应格式，不支持外部工具。其他字段与不支持的值返回 400，不会被忽略；`user` 仅作为客户端元数据被接收，不赋予身份或权限。
 
-JSON 与 SSE 通过 `content` 返回最终助手文本，通过 `reasoning_content` 返回公开执行进度，答案消息之间以空行分隔，进度条目之间换行。进度将 `web_search` 显示为“网页搜索”并附上搜索词，将 `web_fetch` 显示为“网页解析”并附上请求的站点和路径。有结果元数据时，完成提示会附上来源数量或 HTTP 状态。地址省略凭据、查询参数和片段。其他工具优先显示公开用途说明 `description`，缺少时显示工具名称。每次调用结束后增加一条紧凑列表记录，包含状态和耗时；失败时附带结构化错误码。默认立即增加执行中提示（`progressDelayMs: 0`）；设为正数时，在延迟结束前完成的调用不显示执行中提示。完成状态表示调用已返回，不表示找到了所需信息。随工具调用一起提交的助手说明也显示在进度中。其他工具参数、原始结果、模型内部推理和失败尝试不对外发送。SSE 帧使用 CRLF 分隔，让旧版 OpenAI SDK 无需等待下一帧即可解析当前帧。SSE 在已提交的说明与工具事件发生时发送进度。任务结束且文件链接确认后，服务通过多条 `delta.content` 帧分段发送正文，正文每段至少约 12 个 UTF-16 代码单元，长回答最多约 240 帧；更短的回答只发一帧。`streamContentDelayMs` 默认为帧间等待 35 毫秒，设为 0 时正文一次发完。答案与进度的合计字节数计入 `maxOutputBytes`。成功流以结束原因块与 `[DONE]` 结束；`stream_options.include_usage` 可增加用量帧。用量汇总根智能体已报告的对话调用，包括重试与缓存输入；报告不完整时省略 JSON 用量，或在所请求的 SSE 用量帧中返回 null。
+JSON 与 SSE 通过 `content` 返回最终助手文本，通过 `reasoning_content` 返回公开执行进度，答案消息之间以空行分隔，进度条目之间换行。进度将 `web_search` 显示为“网页搜索”并附上搜索词，将 `web_fetch` 显示为“网页解析”并附上请求的站点和路径。有结果元数据时，完成提示会附上来源数量或 HTTP 状态。地址省略凭据、查询参数和片段。普通工具优先显示公开用途说明 `description`，缺少时显示工具名称。普通工具每次调用结束后增加一条紧凑列表记录，包含状态和耗时；失败时附带结构化错误码。普通工具默认立即增加执行中提示（`progressDelayMs: 0`）；设为正数时，在延迟结束前完成的调用不显示执行中提示。完成状态表示调用已返回，不表示找到了所需信息。随工具调用一起提交的助手说明也显示在进度中。其他工具参数、原始结果、模型内部推理和失败尝试不对外发送。SSE 帧使用 CRLF 分隔，让旧版 OpenAI SDK 无需等待下一帧即可解析当前帧。SSE 在已提交的说明与工具事件发生时发送进度。任务结束且文件链接确认后，服务通过多条 `delta.content` 帧分段发送正文，正文每段至少约 12 个 UTF-16 代码单元，长回答最多约 240 帧；更短的回答只发一帧。`streamContentDelayMs` 默认为帧间等待 35 毫秒，设为 0 时正文一次发完。答案与进度的合计字节数计入 `maxOutputBytes`。成功流以结束原因块与 `[DONE]` 结束；`stream_options.include_usage` 可增加用量帧。用量汇总根智能体已报告的对话调用，包括重试与缓存输入；报告不完整时省略 JSON 用量，或在所请求的 SSE 用量帧中返回 null。
+
+MCP 进度使用服务级 `mcpProgress`：`runningDelayMs` 默认 1500，短调用只显示完成行；`mergeWindowMs` 默认 1000，在该时间窗内合并连续调用同一个完整工具名称的成功结果。不同工具、慢调用提示、失败、新模型步骤、助手文本或轮次结束都会先输出已缓冲的完成信息。多次调用显示次数及累计执行耗时，而非实际经过的总时长。失败和慢调用单独显示，对应参数设为零可关闭延迟或合并。请求释放时取消定时器并丢弃尚未输出的展示缓冲，不改变持久化的调用及结果事件。
+
+`mcpProgress.tools` 按完整公开工具名配置 `summaryFields`。进度显示原始服务名和工具名，去除 MCP 技术前缀，并将工具名中的分隔符替换为空格。摘要默认不显示，只读取明确配置的顶层标量字段；凭据或请求头字段名会被拒绝，URL 凭据和查询参数会移除，展示文本有长度限制并转义 Markdown。这些设置仅影响 OpenAI 响应进度，不修改 MCP 权限、执行逻辑或原生网页 UI。
+
+```yaml
+mcpProgress:
+  runningDelayMs: 1500
+  mergeWindowMs: 1000
+  tools:
+    mcp__Files__search:
+      summaryFields: [query]
+```
 
 服务在每次新建或恢复会话的请求中注入对外身份提示词。`assistantName` 默认为“智能工作助手”。自我介绍使用该名称；询问当前模型、版本或服务商时，说明其属于内部配置，不为此探查本地配置。其他模型的通用知识和编程问题正常回答。这是模型指令，不是文件访问限制，也不保证绝对不披露。
 
@@ -71,7 +86,29 @@ JSON 与 SSE 通过 `content` 返回最终助手文本，通过 `reasoning_conte
 
 ### 部署与失败
 
-每个模型路由都要求明确的 `tools` 允许列表和上游 provider/model。空列表不允许执行任何工具。作用域执行守卫也会拒绝列表外的调用。同一路由的请求共享凭据和宿主资源。Session 子目录用于管理文件。互不信任的调用方应使用独立部署或隔离的提供方。
+仅在 Web 加载的 [t4y-mcp-env-sync](../t4y-mcp-env-sync/README.zh.md) bundle 会在网页服务启动及 profile patch 保存后，将启用的 MCP 同步到项目 `.env`。只更新 `OPENAI_SERVICE_MCP_SERVERS`，保留其他变量和注释；网页停用或删除服务器时会移除对应 JSON 条目。同步插件运行时以网页配置为准，手动修改的 MCP JSON 可能被下一次 Web 保存覆盖。首次安装同步插件后需重启 Web，同步后需重启 `pnpm dsh openai`；运行中的请求不重新配置。来源无效时不修改 dotenv，并在网页服务日志报告错误。
+
+可在项目 `.env` 的 `OPENAI_SERVICE_MCP_SERVERS` 中统一维护 MCP 地址和参数，值为以服务器名称为键的 JSON 对象。使用单引号可写成多行：
+
+```dotenv
+OPENAI_SERVICE_MCP_SERVERS='{
+  "GaodeMapMCP": {
+    "transport": "streamable-http",
+    "url": "https://your-mcp-server.example/mcp",
+    "headers": {}
+  }
+}'
+```
+
+插件 Config 字段 `mcpServersJson` 在模块加载时默认读取 `OPENAI_SERVICE_MCP_SERVERS`。此 JSON 映射是 OpenAI 服务 MCP 连接配置的唯一来源：启动不读取 Web 配置，也不读写本地快照。变量未配置、为空白或为 `{}` 时不加载服务器。单个条目设 `"enabled": false` 可停用。JSON 或 MCP 参数无效时启动失败，不回退其他配置。服务器名必须唯一且不包含双下划线。修改后重启 `pnpm dsh openai`。
+
+仅在 Web 端启用的 MCP dotenv 同步仍将已启用的字面 Web 声明保存到 `.env`，不展开 include、其他 overlay 或 JavaScript。迁移时将 `.env` 随项目一起复制，不要提交凭据。OAuth 授权和凭据引用需要目标机器的凭据提供方，本地路径、stdio 命令及依赖也必须在目标机器可用。
+
+服务级空 `mcpServers` 列表加载 JSON 映射中的全部启用服务器；非空列表只选择指定服务器。每个模型获得授权的 MCP 工具在请求开始时加入该模型的允许列表，无需逐个填写 `models[].tools`。服务端使用 `eager` 工具加载，不修改网页配置。运行中的请求保留自己的工具列表。指定服务器不存在或初次连接失败时，服务启动失败。
+
+连接参数保存在 `.env`，每个公开模型 ID 的授权在 `cordis.patch.yml` 的 `models[].mcpServers` 中维护：`[GaodeMapMCP]` 允许该服务器，`[]` 禁用 MCP，省略则兼容继承服务已加载的服务器。默认 `harness` 路由显式允许 `GaodeMapMCP`。Web 同步只修改连接信息，不编辑模型授权。启动时会拒绝未加载或重复的服务器名称，以及 `tools` 中绕过模型授权的 MCP 工具名称。模型只能选择服务级允许列表内已加载的服务器，底层 provider/model 不决定这些权限。
+
+每个模型路由都要求明确的 `tools` 允许列表和上游 provider/model。未共享 MCP 时，空列表不允许执行任何工具。作用域执行守卫也会拒绝列表外的调用。同一路由的请求共享凭据和宿主资源。Session 子目录用于管理文件。互不信任的调用方应使用独立部署或隔离的提供方。
 
 工作区根目录默认为启动目录下的 `.openai-service-workspace/`，可通过绝对路径 `models[].cwd` 覆盖。每个新 Session 按 Harness Session ID 创建子目录，工具相对路径和文件交付均以该目录为基准。后续轮次复用该目录，请求结束后文件保留。已绑定到路由根目录的会话继续使用原路径，默认工作区切换前绑定到启动目录的会话也同样适用。未提供 `conversation_id` 的请求各自使用独立的 Session 子目录。
 

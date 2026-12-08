@@ -147,6 +147,9 @@ importers:
       '@deepseek-ai/dsh-schedule':
         specifier: workspace:*
         version: link:packages/schedule/schedule
+      '@deepseek-ai/dsh-session-data':
+        specifier: workspace:*
+        version: link:packages/core/session-data
       '@deepseek-ai/dsh-session-data-persisted':
         specifier: workspace:*
         version: link:packages/session/session-data-persisted

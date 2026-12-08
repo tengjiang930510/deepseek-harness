@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
+import McpManager from '@deepseek-ai/dsh-mcp-manager'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
 import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
@@ -25,6 +26,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as Server from '../src/index.ts'
 import { Config } from '../src/config.ts'
+import { McpProgressConfig } from '../src/mcp-progress.ts'
 import { resolveSessionTarget } from '../src/conversation.ts'
 import type { ConversationId } from '../src/request.ts'
 
@@ -115,6 +117,7 @@ async function fixture(script: (StreamChunk[] | 'hang')[] = [text('answer')], ov
     })))
     context.on('session/event', (_session, event) => { events.push(event) })
     await mountAgentLoopTestHarness(context)
+    await context.plugin(McpManager)
     context.provide('testRuntimeReady', { ready: true })
   } }
   await ctx.plugin(Loader)
@@ -122,11 +125,11 @@ async function fixture(script: (StreamChunk[] | 'hang')[] = [text('answer')], ov
   ctx.loader.builtins['test-runtime'] = prerequisites
   ctx.loader.builtins.http = WebServer
   ctx.loader.builtins.openai = Server
-  const config: Config = Config({ assistantName: '智能工作助手', fileUpload: { enabled: false }, ...authenticate ? { apiKeyEnv: 'TEST_SERVICE_KEY' } : {},
+  const config: Config = Config({ assistantName: '智能工作助手', mcpServers: [], mcpServersJson: '', fileUpload: { enabled: false }, ...authenticate ? { apiKeyEnv: 'TEST_SERVICE_KEY' } : {},
     models: [{ id: 'harness', provider: 'mock', model: 'model', cwd: root, tools: ['echo'], maxTokens: 128 }],
     maxConcurrent: 4, queueTimeoutMs: 10000, maxBodyBytes: 8192, maxInputImageBytes: 8192, imageDownloadTimeoutMs: 15000,
     fileDownloadOrigins: [], fileDownloadPathPrefixes: [], maxInputFileBytes: 26214400, fileDownloadTimeoutMs: 15000,
-    maxOutputBytes: 8192, progressDelayMs: 1500, streamContentDelayMs: 35, requestTimeoutMs: 30000,
+    maxOutputBytes: 8192, mcpProgress: McpProgressConfig(), progressDelayMs: 1500, streamContentDelayMs: 35, requestTimeoutMs: 30000,
     maxSteps: 4, maxTotalTokens: 5000, maxBufferedBytes: 8192, ...overrides })
   const path = join(root, 'cordis.yml')
   await writeFile(path, JSON.stringify([
@@ -960,4 +963,43 @@ it('injects the narrow public identity rule on both initial and resumed requests
     await expect(`${identity}\n`).toMatchFileSnapshot(new URL('./expected/public-identity.txt', import.meta.url).pathname)
   }
   expect(h.executions()).toBe(0)
+})
+
+it('isolates MCP tool visibility and execution by public model id', async () => {
+  const { startMcpFixture } = await import('./mcp-fixture.ts')
+  const { onTestFinished } = await import('vitest')
+  const remote = await startMcpFixture()
+  onTestFinished(remote.close)
+  const base = { provider: 'mock', model: 'model', cwd: remote.root, tools: ['echo'], maxTokens: 128 }
+  const h = await fixture([
+    tool('mcp__maps__lookup', 0, {}), text('maps-answer'), text('office-answer'),
+    text('plain-answer'), text('inherited-answer'), tool('mcp__office__lookup', 0, {}), text('denied'),
+  ], {
+    mcpServersJson: JSON.stringify({ maps: { transport: 'streamable-http', url: remote.url }, office: { transport: 'streamable-http', url: remote.url } }),
+    models: [{ ...base, id: 'maps-model', mcpServers: ['maps'] }, { ...base, id: 'office-model', mcpServers: ['office'] },
+      { ...base, id: 'plain-model', mcpServers: [] }, { ...base, id: 'inherited-model' }],
+  })
+  const responses: unknown[] = []
+  for (const model of ['maps-model', 'office-model', 'plain-model', 'inherited-model', 'maps-model']) {
+    const response = await h.send({ model })
+    expect(response.status).toBe(200)
+    responses.push(await response.json())
+  }
+  expect(responses[0]).toMatchObject({ choices: [{ message: { reasoning_content: expect.stringContaining('maps · lookup') } }] })
+  expect(JSON.stringify(responses[0])).not.toContain('mcp__maps__lookup')
+  const schemas = (index: number) => JSON.stringify(h.model.requests[index]?.tools)
+  expect(schemas(0)).toContain('mcp__maps__lookup')
+  expect(schemas(0)).not.toContain('mcp__office__lookup')
+  expect(schemas(2)).toContain('mcp__office__lookup')
+  expect(schemas(2)).not.toContain('mcp__maps__lookup')
+  expect(schemas(3)).not.toContain('mcp__')
+  expect(schemas(3)).toContain('echo')
+  expect(schemas(4)).toContain('mcp__maps__lookup')
+  expect(schemas(4)).toContain('mcp__office__lookup')
+  const snapshotTools = (index: number) => h.model.requests[index]?.tools?.toSorted((a, b) => a.name.localeCompare(b.name))
+  const visibleTools = { maps: snapshotTools(0), office: snapshotTools(2),
+    plain: snapshotTools(3), inherited: snapshotTools(4) }
+  await expect(JSON.stringify(visibleTools, null, 2) + '\n').toMatchFileSnapshot(join(import.meta.dirname, 'expected/model-mcp-tools.json'))
+  expect(remote.calls()).toBe(1)
+  expect(h.events.some(event => event.type === 'tool/result' && event.data.error?.code === 'TOOL_NOT_ALLOWED')).toBe(true)
 })

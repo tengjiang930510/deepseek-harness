@@ -23,7 +23,7 @@ import { runLiveWritePathContract } from '../../session-persistence/tests/live-w
 import { LIVE_WRITE_BATCH_MAX_DELAY_MS, type JsonlSessionHandle, type JsonlHandleStorage } from '../src/storage.ts'
 import { JsonlGenerationSourceChangedError } from '../src/generation.ts'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const statRace = vi.hoisted(() => ({
   path: undefined as string | undefined,
@@ -1444,7 +1444,8 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
 
   it('a live checkpoint joins close after its buffered events become durable', async () => {
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('checkpoint-close'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('checkpoint-close') })
     const handle = await ctx.sessionPersistence.create(session.header) as JsonlSessionHandle
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })

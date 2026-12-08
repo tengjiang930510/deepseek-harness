@@ -1,7 +1,7 @@
 /** Source-or-built public HTTP profile process shared by live and recorded-session tests. */
 import { spawn } from 'node:child_process'
 import { join, resolve } from 'node:path'
-import { mkdir, symlink } from 'node:fs/promises'
+import { mkdir, symlink, realpath } from 'node:fs/promises'
 import { initProfile, readProfileManifest, writeProfileManifest } from '@deepseek-ai/dsh-app-boot'
 import { resolveExampleLaunch } from '@deepseek-ai/dsh-loader-smoke'
 
@@ -10,9 +10,10 @@ import { resolveExampleLaunch } from '@deepseek-ai/dsh-loader-smoke'
  * @param cwd - isolated caller-owned workspace.
  * @param patch - profile overlay path.
  * @param env - explicit test credentials and isolated home locations.
+ * @param sourcePreparation - Include the checkout startup preload; false leaves the isolated profile untouched.
  * @returns the ready address, captured diagnostics, and quiescent process cleanup.
  */
-export async function startOpenAiProfile(cwd: string, patch: string, env: NodeJS.ProcessEnv) {
+export async function startOpenAiProfile(cwd: string, patch: string, env: NodeJS.ProcessEnv, sourcePreparation = false) {
   const repo = resolve(import.meta.dirname, '../../../..')
   if (env.DSH_HOME === undefined) throw new Error('Profile tests require an explicit isolated DSH_HOME')
   const packageDir = resolve(import.meta.dirname, '../..')
@@ -24,13 +25,23 @@ export async function startOpenAiProfile(cwd: string, patch: string, env: NodeJS
   } })
   const modules = join(profile, 'node_modules')
   await mkdir(modules, { recursive: true })
-  await symlink(packageDir, join(modules, 't4y-openai-service'), process.platform === 'win32' ? 'junction' : 'dir')
+  const serviceLink = join(modules, 't4y-openai-service')
+  try { await symlink(packageDir, serviceLink, process.platform === 'win32' ? 'junction' : 'dir') }
+  catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST') || await realpath(serviceLink) !== await realpath(packageDir)) throw error
+  }
   const launch = resolveExampleLaunch({
     srcBin: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm',
     tsconfigPath: join(repo, 'tsconfig.base.json'),
     configArgs: ['--profile', 'openai', '--patch', patch], env,
   })
-  const child = spawn(launch.command, launch.args, { cwd, env: { ...process.env, ...launch.env }, stdio: ['pipe', 'pipe', 'pipe'] })
+  const args = [...launch.args]
+  if (sourcePreparation) {
+    const bin = args.indexOf(join(repo, 'apps/cli/src/bin.ts'))
+    if (bin < 0) throw new Error('Profile preparation tests require DSH_EXAMPLE_MODE=src')
+    args.splice(bin, 0, '--import', join(repo, 'scripts/source-web-plugins.ts'))
+  }
+  const child = spawn(launch.command, args, { cwd, env: { ...process.env, ...launch.env }, stdio: ['pipe', 'pipe', 'pipe'] })
   let output = ''
   let exited = false
   const ready = Promise.withResolvers<string>()

@@ -1,6 +1,8 @@
 /** Import client-supplied history as a closed Session seed before Agent construction. */
 import { createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session } from '@deepseek-ai/dsh-session'
+import { checkSessionLog } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { SessionEvent, SessionEventInput, SessionId } from '@deepseek-ai/dsh-session'
 import type { ChatRequest } from './request.ts'
 import type { AdmittedChatInput } from './images.ts'
@@ -19,7 +21,10 @@ export function historySeed(
   sessionId: SessionId, request: Pick<ChatRequest, 'model' | 'system'>, history: AdmittedChatInput['history'],
 ): readonly SessionEvent[] | undefined {
   if (history.length === 0) return undefined
-  const session = Session.create(sessionId)
+  const session = Session.fromData(
+    new ArraySessionData(checkSessionLog(sessionId, undefined, undefined, undefined, 'snapshot')),
+    { mode: 'create' },
+  )
   const events: SessionEvent[] = []
   const append = (input: SessionEventInput): void => { events.push(...session.append([input])) }
   append(['turn/start', { turn: 1 }])

@@ -1,8 +1,10 @@
 /** Deterministic presentation timing, event pairing, and request-owned timer cleanup. */
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { McpProgressConfig } from '../src/mcp-progress.ts'
 import { ToolProgress } from '../src/progress.ts'
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -133,4 +135,93 @@ it('publishes a zero-delay running notice before even a fast result with no pend
   expect(vi.getTimerCount()).toBe(0)
   progress.result(result('one', 200))
   expect(publish.mock.calls[1]).toEqual(['- ✓ 完成：网页搜索「武汉天气」 · 0.1 秒'])
+})
+
+
+it('merges short consecutive MCP successes without duplicate start rows or per-call subjects', () => {
+  const publish = vi.fn()
+  using progress = new ToolProgress(0, publish, vi.fn(), McpProgressConfig({ ...McpProgressConfig(),  tools: {
+    mcp__Files__lookup: { summaryFields: ['query'] },
+  } }))
+  progress.call(call('{"query":"first"}', 'one', 100, 'mcp__Files__lookup'))
+  progress.result(result('one', 300))
+  progress.call(call('{"query":"second"}', 'two', 300, 'mcp__Files__lookup'))
+  progress.result(result('two', 500))
+  vi.advanceTimersByTime(999)
+  expect(publish).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(publish.mock.calls).toEqual([['- ✓ 完成：Files · lookup · 2 次 · 累计 0.4 秒']])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('shows configured summaries and keeps slow MCP progress real-time', () => {
+  const publish = vi.fn()
+  using progress = new ToolProgress(0, publish, vi.fn(), McpProgressConfig({ ...McpProgressConfig(),  runningDelayMs: 50, tools: {
+    mcp__Calendar__find_events: { summaryFields: ['query'] },
+  } }))
+  progress.call(call('{"query":"周会","token":"private","description":"private description"}', 'one', 100, 'mcp__Calendar__find_events'))
+  vi.advanceTimersByTime(49)
+  expect(publish).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  progress.result(result('one', 2100))
+  expect(publish.mock.calls).toEqual([
+    ['- ⏳ 正在执行：Calendar · find events「周会」'], ['- ✓ 完成：Calendar · find events「周会」 · 2.0 秒'],
+  ])
+})
+
+it('flushes before failures and never merges across tool or server identities', () => {
+  const publish = vi.fn()
+  using progress = new ToolProgress(0, publish, vi.fn())
+  progress.call(call('{}', 'one', 100, 'mcp__Files__lookup'))
+  progress.result(result('one', 300))
+  progress.call(call('{}', 'two', 300, 'mcp__Other__lookup'))
+  progress.result(result('two', 500, { name: 'ToolError', code: 'MCP_REQUEST_FAILED' }))
+  expect(publish.mock.calls).toEqual([
+    ['- ✓ 完成：Files · lookup · 0.2 秒'], ['- ✗ 失败：Other · lookup · 0.2 秒（MCP_REQUEST_FAILED）'],
+  ])
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('allows disabling merge and running delays independently', () => {
+  const publish = vi.fn()
+  using progress = new ToolProgress(1500, publish, vi.fn(), McpProgressConfig({ ...McpProgressConfig(),  runningDelayMs: 0, mergeWindowMs: 0 }))
+  progress.call(call('{}', 'one', 100, 'mcp__Files__lookup'))
+  progress.result(result('one', 300))
+  expect(publish.mock.calls).toEqual([
+    ['- ⏳ 正在执行：Files · lookup'], ['- ✓ 完成：Files · lookup · 0.2 秒'],
+  ])
+})
+
+it('cancels pending MCP success windows and hands asynchronous sink failures to the request owner', () => {
+  const publish = vi.fn()
+  const progress = new ToolProgress(0, publish, vi.fn())
+  progress.call(call('{}', 'one', 100, 'mcp__Files__lookup'))
+  progress.result(result('one', 300))
+  progress[Symbol.dispose]()
+  vi.advanceTimersByTime(2000)
+  expect(publish).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+  const failure = new Error('output limit')
+  const fail = vi.fn()
+  using failing = new ToolProgress(0, () => { throw failure }, fail)
+  failing.call(call('{}', 'two', 100, 'mcp__Files__lookup'))
+  failing.result(result('two', 300))
+  vi.advanceTimersByTime(1000)
+  expect(fail).toHaveBeenCalledExactlyOnceWith(failure)
+})
+
+
+it('records the compact MCP progress transcript while preserving failure detail', async () => {
+  const lines: string[] = []
+  using progress = new ToolProgress(0, text => lines.push(text), vi.fn(), McpProgressConfig({ ...McpProgressConfig(),  tools: {
+    mcp__Files__read: { summaryFields: ['name'] },
+  } }))
+  progress.call(call('{"name":"报告一"}', 'one', 100, 'mcp__Files__read'))
+  progress.result(result('one', 300))
+  progress.call(call('{"name":"报告二"}', 'two', 300, 'mcp__Files__read'))
+  progress.result(result('two', 500))
+  progress.flush()
+  progress.call(call('{"name":"报告三"}', 'three', 500, 'mcp__Files__read'))
+  progress.result(result('three', 700, { name: 'ToolError', code: 'MCP_REQUEST_FAILED' }))
+  await expect(lines.join('\n') + '\n').toMatchFileSnapshot(join(import.meta.dirname, 'expected/mcp-progress.txt'))
 })

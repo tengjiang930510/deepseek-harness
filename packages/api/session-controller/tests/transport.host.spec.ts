@@ -486,7 +486,7 @@ describe('Session history and Web follow', () => {
     const retain = vi.fn()
     const dispose = vi.fn()
     const source: SessionObservation = {
-      source: 'prepared', header, inheritedEventCount: SessionLogOffset(0), events: [], cursor: -1,
+      source: 'prepared', header, ...observationData(header), inheritedEventCount: SessionLogOffset(0), events: [], cursor: -1,
       projections: { asOfSeq: -1, values: {} }, retain, [Symbol.dispose]: dispose,
     }
     const promote = vi.fn()
